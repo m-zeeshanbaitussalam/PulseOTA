@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────
 
 #include <WiFi.h>
-#include <GitFlashOTA.h>
+#include <PulseOTA.h>
 
 const char* FW_VERSION_STR = "1.0.0";                  // version of THIS firmware
 const char* GITHUB_USER    = "your-username";          // change this
