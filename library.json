@@ -1,0 +1,50 @@
+{
+  "name": "GitFlashOTA",
+  "version": "2.0.0",
+  "description": "Hardened ESP32 OTA updater via GitHub Releases with SHA-256 integrity verification, strict ECDSA P-256 signatures, and an automated release pipeline.",
+  "keywords": [
+    "ota",
+    "esp32",
+    "github",
+    "firmware",
+    "update",
+    "sha256",
+    "ecdsa",
+    "signature",
+    "freertos"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/m-zeeshanbaitussalam/GitFlashOTA.git"
+  },
+  "authors": [
+    {
+      "name": "m-zeeshanbaitussalam",
+      "url": "https://github.com/m-zeeshanbaitussalam"
+    }
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/m-zeeshanbaitussalam/GitFlashOTA",
+  "frameworks": [
+    "arduino"
+  ],
+  "platforms": [
+    "espressif32"
+  ],
+  "headers": [
+    "GitFlashOTA.h",
+    "ota_updater.h"
+  ],
+  "export": {
+    "include": [
+      "src",
+      "examples",
+      "keywords.txt",
+      "library.properties",
+      "library.json",
+      "LICENSE",
+      "README.md",
+      "CHANGELOG.md"
+    ]
+  }
+}
