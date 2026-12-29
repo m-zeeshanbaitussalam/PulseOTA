@@ -28,12 +28,20 @@ static OtaInfo  s_info;                         // zero state == OTA_IDLE
 static bool     s_busy            = false;      // a check or an install is running
 static bool     s_configured      = false;
 static bool     s_allowUnverified = false;
+static bool     s_rebootEnabled   = true;
 static bool     s_warnedInsecure  = false;
+static uint8_t  s_maxRetries      = 0;
+static uint32_t s_retryDelayMs    = 2000;
+static uint8_t  s_progressPct     = 0;
+static uint32_t s_lastLoopCheck   = 0;
 static String   s_version, s_versionUrl, s_defaultBinUrl;
-static const char *s_pubKey = nullptr;
-static const char *s_caCert = nullptr;
+static const char *s_pubKey       = nullptr;
+static const char *s_caCert       = nullptr;
+static const char *s_authToken    = nullptr;
+static const char *s_userAgent    = nullptr;
 static void   (*s_maintenanceCb)() = nullptr;
 static void   (*s_failureCb)()     = nullptr;
+static void   (*s_successCb)()     = nullptr;
 static void   (*s_progressCb)(size_t, size_t) = nullptr;
 
 namespace {
@@ -55,9 +63,17 @@ static void setState(OtaState st) {
 
 void otaSetMaintenanceCallback(void (*cb)()) { s_maintenanceCb = cb; }
 void otaSetFailureCallback(void (*cb)())     { s_failureCb = cb; }
+void otaSetSuccessCallback(void (*cb)())     { s_successCb = cb; }
 void otaSetProgressCallback(void (*cb)(size_t, size_t)) { s_progressCb = cb; }
 void otaSetPublicKey(const char *pem)        { s_pubKey = (pem && *pem) ? pem : nullptr; }
 void otaSetCACert(const char *pem)           { s_caCert = (pem && *pem) ? pem : nullptr; }
+void otaSetAuthToken(const char *token)      { s_authToken = (token && *token) ? token : nullptr; }
+void otaSetUserAgent(const char *userAgent)  { s_userAgent = (userAgent && *userAgent) ? userAgent : nullptr; }
+void otaSetRetryPolicy(uint8_t maxRetries, uint32_t retryDelayMs) {
+  s_maxRetries = maxRetries;
+  s_retryDelayMs = retryDelayMs;
+}
+void otaSetRebootEnabled(bool enable)        { s_rebootEnabled = enable; }
 void otaAllowUnverified(bool allow)          { s_allowUnverified = allow; }
 
 // ── Helpers ───────────────────────────────────────────────────────────
@@ -92,7 +108,8 @@ static String httpsGet(const String &url, int &httpCode) {
   HTTPClient http;
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(15000);
-  http.setUserAgent("ESP32-OTA/" + s_version);
+  http.setUserAgent(s_userAgent ? String(s_userAgent) : ("ESP32-PulseOTA/" + s_version));
+  if (s_authToken) http.addHeader("Authorization", String("Bearer ") + s_authToken);
   http.begin(client, url);
   httpCode = http.GET();
   String body;
@@ -301,10 +318,23 @@ String otaInstall() {
   Serial.printf("[OTA] downloading: %s\n", info.binUrl.c_str());
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(60000);
-  http.setUserAgent("ESP32-OTA/" + s_version);
+  http.setUserAgent(s_userAgent ? String(s_userAgent) : ("ESP32-PulseOTA/" + s_version));
+  if (s_authToken) http.addHeader("Authorization", String("Bearer ") + s_authToken);
   http.begin(dlClient, info.binUrl);
 
-  int code = http.GET();
+  int code = -1;
+  for (uint8_t attempt = 0; attempt <= s_maxRetries; attempt++) {
+    if (attempt > 0) {
+      Serial.printf("[OTA] retry %u/%u in %lu ms...\n", attempt, s_maxRetries, (unsigned long)s_retryDelayMs);
+      delay(s_retryDelayMs);
+    }
+    code = http.GET();
+    if (code == HTTP_CODE_OK) break;
+    http.end();
+    if (attempt < s_maxRetries) {
+      http.begin(dlClient, info.binUrl);
+    }
+  }
   if (code != HTTP_CODE_OK) return fail(OTA_ERROR_HTTP, "HTTP " + String(code) + " — download failed");
 
   const int contentLen = http.getSize();
@@ -348,11 +378,13 @@ String otaInstall() {
 
     if (written >= nextReport) {
       nextReport += OTA_PROGRESS_STEP;
-      Serial.printf("[OTA] %u / %d bytes (%.0f%%)\n", (unsigned)written, contentLen,
-                    contentLen > 0 ? 100.0f * written / contentLen : 0.f);
+      uint8_t pct = contentLen > 0 ? (uint8_t)min(100UL, (unsigned long)(100ULL * written / contentLen)) : 0;
+      { Lock l; s_progressPct = pct; }
+      Serial.printf("[OTA] %u / %d bytes (%u%%)\n", (unsigned)written, contentLen, pct);
       if (s_progressCb) s_progressCb(written, contentLen > 0 ? (size_t)contentLen : 0);
     }
   }
+  { Lock l; s_progressPct = (contentLen > 0 && written >= (size_t)contentLen) ? 100 : s_progressPct; }
   if (s_progressCb) s_progressCb(written, contentLen > 0 ? (size_t)contentLen : 0);
   http.end();
 
@@ -383,11 +415,56 @@ String otaInstall() {
 
   // 7. Success
   setState(OTA_SUCCESS);
-  Serial.printf("[OTA] done — wrote %u bytes, rebooting\n", (unsigned)written);
-  Serial.flush();
-  delay(500);
-  ESP.restart();
-  return "";  // never reached
+  { Lock l; s_progressPct = 100; }
+  if (s_successCb) s_successCb();
+  if (s_rebootEnabled) {
+    Serial.printf("[OTA] done — wrote %u bytes, rebooting\n", (unsigned)written);
+    Serial.flush();
+    delay(500);
+    ESP.restart();
+    return "";  // never reached
+  }
+  Serial.printf("[OTA] done — wrote %u bytes (auto-reboot disabled)\n", (unsigned)written);
+  g_otaInProgress = false;
+  return "";
+}
+
+bool otaCheckBlocking() {
+  {
+    Lock l;
+    if (s_busy) return false;
+    if (!s_configured) {
+      s_info.state = OTA_ERROR_CONFIG;
+      Serial.println("[OTA] not configured — call otaBegin() first");
+      return false;
+    }
+    s_busy = true;
+    s_info.state = OTA_CHECKING;
+    s_info.updateAvailable = false;
+  }
+  for (uint8_t attempt = 0; attempt <= s_maxRetries; attempt++) {
+    if (attempt > 0) delay(s_retryDelayMs);
+    runCheck();
+    if (otaGetState() != OTA_ERROR_HTTP) break;
+  }
+  { Lock l; s_busy = false; return s_info.updateAvailable; }
+}
+
+void otaLoop(uint32_t checkIntervalMs, bool autoInstall) {
+  uint32_t now = millis();
+  if (s_lastLoopCheck == 0 || (now - s_lastLoopCheck) >= checkIntervalMs) {
+    s_lastLoopCheck = now;
+    otaCheckAsync();
+  }
+  if (autoInstall && otaGetState() == OTA_UPDATE_AVAILABLE) {
+    String err = otaInstall();
+    if (!err.isEmpty()) Serial.printf("[OTA] auto-install failed: %s\n", err.c_str());
+  }
+}
+
+uint8_t otaGetProgressPercent() {
+  Lock l;
+  return s_progressPct;
 }
 
 OtaInfo otaGetInfo() {
