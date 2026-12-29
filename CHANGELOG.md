@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.0 (2026-12-30) — PulseOTA Rename & New Features
+Maintained by `m-zeeshanbaitussalam`.
+
+### Added
+- `otaCheckBlocking()` synchronous version check with retry support.
+- `otaLoop(checkIntervalMs, autoInstall)` convenience scheduler for `loop()`.
+- `otaSetRetryPolicy(maxRetries, retryDelayMs)` for transient HTTP failure retries.
+- `otaSetAuthToken(token)` optional Bearer token header for private GitHub release repos.
+- `otaSetUserAgent(userAgent)` custom HTTP User-Agent support.
+- `otaSetRebootEnabled(bool)` option to disable automatic `ESP.restart()` after flashing.
+- `otaSetSuccessCallback(cb)` callback invoked after flash + verification succeed.
+- `otaGetProgressPercent()` thread-safe download progress percentage (0–100).
+
+### Changed
+- Renamed library to **PulseOTA** (`#include <PulseOTA.h>`).
+
 ## 2.0.0 (2026-12-30) — GitFlashOTA Rebrand & Bug Fixes
 Maintained by `m-zeeshanbaitussalam`.
 
