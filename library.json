@@ -1,7 +1,7 @@
 {
-  "name": "GitFlashOTA",
-  "version": "2.0.0",
-  "description": "Hardened ESP32 OTA updater via GitHub Releases with SHA-256 integrity verification, strict ECDSA P-256 signatures, and an automated release pipeline.",
+  "name": "PulseOTA",
+  "version": "2.1.0",
+  "description": "Hardened ESP32 OTA updater via GitHub Releases with SHA-256, ECDSA P-256 signing, retries, private-repo auth, auto-reboot control, and otaLoop().",
   "keywords": [
     "ota",
     "esp32",
@@ -15,7 +15,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/m-zeeshanbaitussalam/GitFlashOTA.git"
+    "url": "https://github.com/m-zeeshanbaitussalam/PulseOTA.git"
   },
   "authors": [
     {
@@ -24,7 +24,7 @@
     }
   ],
   "license": "MIT",
-  "homepage": "https://github.com/m-zeeshanbaitussalam/GitFlashOTA",
+  "homepage": "https://github.com/m-zeeshanbaitussalam/PulseOTA",
   "frameworks": [
     "arduino"
   ],
@@ -32,7 +32,7 @@
     "espressif32"
   ],
   "headers": [
-    "GitFlashOTA.h",
+    "PulseOTA.h",
     "ota_updater.h"
   ],
   "export": {
