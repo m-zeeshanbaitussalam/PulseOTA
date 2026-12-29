@@ -2,7 +2,7 @@
 #include <Arduino.h>
 
 // ─────────────────────────────────────────────────────────────────────
-//  GitFlashOTA — ESP32 OTA updates from GitHub Releases
+//  PulseOTA — Hardened ESP32 OTA updates from GitHub Releases
 //
 //  Fetches version.json from the latest GitHub Release, compares it to
 //  your firmware version, streams firmware.bin into the inactive OTA
@@ -75,20 +75,37 @@ void otaSetCACert(const char *pem);
 // (not recommended).
 void otaAllowUnverified(bool allow);
 
+// Optional GitHub Bearer token for private release repos (use carefully; never commit tokens).
+void otaSetAuthToken(const char *token);
+
+// Optional custom HTTP User-Agent string (default: "ESP32-PulseOTA/<version>").
+void otaSetUserAgent(const char *userAgent);
+
+// Configure automatic retries on transient HTTP errors (default: 0 retries, 2000 ms delay).
+void otaSetRetryPolicy(uint8_t maxRetries, uint32_t retryDelayMs);
+
+// Enable or disable automatic ESP.restart() after a successful flash (default: true).
+void otaSetRebootEnabled(bool enable);
+
 // ── Callbacks (all optional) ─────────────────────────────────────────
 // Before flashing starts: stop I2S, turn off LEDs, pause sensors, etc.
 void otaSetMaintenanceCallback(void (*cb)());
 // After an install attempt fails and the device keeps running: restart what you stopped.
 void otaSetFailureCallback(void (*cb)());
+// After flash + verification succeed, just before reboot (or before returning if auto-reboot is off).
+void otaSetSuccessCallback(void (*cb)());
 // During download: bytes written so far and total (total is 0 if the server didn't say).
 void otaSetProgressCallback(void (*cb)(size_t written, size_t total));
 
 // ── Public API ───────────────────────────────────────────────────────
 void        otaCheckAsync();   // non-blocking version check (spawns a FreeRTOS task)
-String      otaInstall();      // blocking: download → verify → flash → reboot. Returns an error message.
+bool        otaCheckBlocking();// blocking version check; returns true if an update is available
+String      otaInstall();      // blocking: download → verify → flash → (optional reboot). Returns "" on success (if reboot disabled) or error message.
                                // Runs TLS in the calling task: give it >= 10 KB of stack.
+void        otaLoop(uint32_t checkIntervalMs, bool autoInstall = false); // convenience helper for loop()
 OtaInfo     otaGetInfo();      // thread-safe copy of the last check result
 OtaState    otaGetState();
+uint8_t     otaGetProgressPercent(); // thread-safe download progress (0-100)
 const char* otaStateStr(OtaState s);
 
 // ── Rollback support ─────────────────────────────────────────────────
